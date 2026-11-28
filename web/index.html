@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RustScope — Rust Web 代码调试器</title>
+  <meta name="description" content="基于 rustc 与 rust-gdb (GDB/MI) 的在线 Rust 代码运行与交互式断点调试器，支持单步执行、变量展开、调用栈切换、监视表达式与实时终端交互。" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Command Bar -->
+    <header class="topbar" role="banner">
+      <div class="topbar-left">
+        <div class="brand">
+          <svg class="brand-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8" />
+            <circle cx="12" cy="12" r="3" fill="currentColor" />
+            <path d="M12 1.5V5M12 19V22.5M1.5 12H5M19 12H22.5M4.6 4.6L7.1 7.1M16.9 16.9L19.4 19.4M19.4 4.6L16.9 7.1M7.1 16.9L4.6 19.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+          <h1>RustScope</h1>
+          <span class="toolchain-chip" id="toolchain-info" title="后端编译器与调试器版本">rustc</span>
+        </div>
+
+        <div class="divider-v" aria-hidden="true"></div>
+
+        <label class="select-wrap" for="example-select" title="加载内置 Rust 调试示例">
+          <span class="sr-only">示例代码</span>
+          <select id="example-select" aria-label="选择示例代码"></select>
+        </label>
+
+        <label class="select-wrap select-compact" for="edition-select" title="Rust Edition">
+          <span class="sr-only">Rust Edition</span>
+          <select id="edition-select" aria-label="Rust Edition">
+            <option value="2021" selected>Ed 2021</option>
+            <option value="2024">Ed 2024</option>
+            <option value="2018">Ed 2018</option>
+          </select>
+        </label>
+
+        <label class="toggle-chip" for="skip-std-toggle" title="单步进入时自动跳过 Rust 标准库 (std/alloc/core) 源码">
+          <input type="checkbox" id="skip-std-toggle" checked />
+          <span>跳过 std</span>
+        </label>
+      </div>
+
+      <div class="topbar-center">
+        <div class="action-group primary-actions">
+          <button id="btn-run" class="btn btn-secondary" type="button" title="编译并直接运行 (Ctrl+Enter)">
+            <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.2 2.6a.75.75 0 0 1 1.13-.64l8.25 5.15a.75.75 0 0 1 0 1.28l-8.25 5.15A.75.75 0 0 1 4.2 12.9V2.6z"/></svg>
+            <span>运行</span>
+          </button>
+          <button id="btn-debug" class="btn btn-primary" type="button" title="带调试符号编译并启动 GDB 调试 (F5)">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="8" cy="9" r="3.5"/>
+              <path d="M8 5.5V3.5M6 3.5h4M2.5 7.5H4.5M11.5 7.5h2M2.5 10.5H4.5M11.5 10.5h2M3.5 5L5.2 6.4M12.5 5l-1.7 1.4M3.5 13l1.7-1.4M12.5 13l-1.7-1.4"/>
+            </svg>
+            <span>调试</span>
+          </button>
+        </div>
+
+        <div class="action-group debug-controls" id="debug-controls" role="toolbar" aria-label="调试控制">
+          <button id="btn-continue" class="icon-btn" type="button" disabled title="继续执行 (F5)">
+            <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3 2.5h1.8v11H3v-11zm3.4 0.3a.6.6 0 0 1 .92-.5l6.4 5.2a.6.6 0 0 1 0 .94l-6.4 5.2a.6.6 0 0 1-.92-.5V2.8z"/></svg>
+          </button>
+          <button id="btn-pause" class="icon-btn" type="button" disabled title="暂停程序 (SIGINT)">
+            <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.5" y="2.5" width="3" height="11" rx="0.8"/><rect x="9.5" y="2.5" width="3" height="11" rx="0.8"/></svg>
+          </button>
+          <button id="btn-step-over" class="icon-btn" type="button" disabled title="单步跳过 Step Over (F10)">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 10.5C3 6.8 5.5 4 8.5 4s4.8 2 5 4.8"/>
+              <path d="M11.2 7.2L13.6 9.3L15.1 6.6"/>
+              <circle cx="8" cy="12.5" r="1.4" fill="currentColor" stroke="none"/>
+            </svg>
+          </button>
+          <button id="btn-step-into" class="icon-btn" type="button" disabled title="单步进入 Step Into (F11)">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 2.5V10.5"/>
+              <path d="M5 7.5L8 10.5L11 7.5"/>
+              <circle cx="8" cy="13.2" r="1.4" fill="currentColor" stroke="none"/>
+            </svg>
+          </button>
+          <button id="btn-step-out" class="icon-btn" type="button" disabled title="单步跳出 Step Out (Shift+F11)">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 10.5V2.5"/>
+              <path d="M5 5.5L8 2.5L11 5.5"/>
+              <circle cx="8" cy="13.2" r="1.4" fill="currentColor" stroke="none"/>
+            </svg>
+          </button>
+          <button id="btn-restart" class="icon-btn" type="button" disabled title="重新开始调试">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M13 8a5 5 0 1 1-1.3-3.4"/>
+              <path d="M13 2.5v3h-3"/>
+            </svg>
+          </button>
+          <button id="btn-stop" class="icon-btn icon-btn-danger" type="button" disabled title="停止会话 (Shift+F5)">
+            <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.4"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="status-pill" id="status-badge" data-state="idle">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="status-text">就绪</span>
+        </div>
+        <button id="btn-theme" class="icon-btn" type="button" title="切换深色/浅色主题" aria-label="切换主题">
+          <svg id="icon-sun" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+            <circle cx="8" cy="8" r="3"/>
+            <path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Split IDE Workspace -->
+    <main class="workspace" id="workspace">
+      <!-- Editor + Bottom Terminal Column -->
+      <section class="editor-column" id="editor-column" aria-label="代码编辑与输出">
+        <div class="editor-pane" id="editor-pane">
+          <div class="pane-header">
+            <div class="file-tab active">
+              <span class="rust-dot" aria-hidden="true"></span>
+              <span>main.rs</span>
+            </div>
+            <div class="editor-meta">
+              <span class="return-val-banner hidden" id="return-val-banner"></span>
+              <span class="hint-text">点击行号设断点 · 右键设条件</span>
+              <span class="cursor-pos" id="cursor-pos">Ln 1, Col 1</span>
+            </div>
+          </div>
+
+          <div class="editor-viewport" id="editor-viewport">
+            <div class="gutter" id="gutter" aria-label="行号与断点栏"></div>
+            <div class="editor-stage" id="editor-stage">
+              <div class="line-highlights" id="line-highlights" aria-hidden="true"></div>
+              <pre class="code-highlight" aria-hidden="true"><code id="code-highlight"></code></pre>
+              <textarea
+                id="code-input"
+                class="code-input"
+                spellcheck="false"
+                autocomplete="off"
+                autocorrect="off"
+                autocapitalize="off"
+                wrap="off"
+                aria-label="Rust 源代码编辑器"
+              ></textarea>
+            </div>
+          </div>
+        </div>
+
+        <div class="splitter-h" id="splitter-h" role="separator" aria-orientation="horizontal" aria-label="调整编辑器与底部面板高度"></div>
+
+        <!-- Bottom Drawer -->
+        <section class="bottom-pane" id="bottom-pane" aria-label="输出与调试控制台">
+          <div class="bottom-tabs" role="tablist">
+            <button class="tab-btn active" id="tab-terminal" data-tab="terminal" role="tab" aria-selected="true" type="button">
+              输出终端
+            </button>
+            <button class="tab-btn" id="tab-console" data-tab="console" role="tab" aria-selected="false" type="button">
+              调试控制台
+            </button>
+            <button class="tab-btn" id="tab-problems" data-tab="problems" role="tab" aria-selected="false" type="button">
+              编译诊断
+              <span class="count-badge hidden" id="problems-count">0</span>
+            </button>
+            <div class="tab-spacer"></div>
+            <button class="ghost-btn" id="btn-clear-output" type="button" title="清空当前面板">清空</button>
+          </div>
+
+          <!-- Terminal Tab -->
+          <div class="tab-panel active" id="panel-terminal" role="tabpanel">
+            <div class="terminal-output" id="terminal-output" aria-live="polite"></div>
+            <form class="terminal-input-bar" id="stdin-form">
+              <span class="prompt-glyph" aria-hidden="true">stdin &rsaquo;</span>
+              <input
+                type="text"
+                id="stdin-input"
+                placeholder="程序运行时在此输入标准输入 (stdin)，按 Enter 发送..."
+                autocomplete="off"
+                disabled
+              />
+              <button type="submit" id="btn-send-stdin" class="btn-inline" disabled>发送</button>
+            </form>
+          </div>
+
+          <!-- Debug Console Tab -->
+          <div class="tab-panel" id="panel-console" role="tabpanel">
+            <div class="terminal-output" id="console-output" aria-live="polite"></div>
+            <form class="terminal-input-bar" id="eval-form">
+              <span class="prompt-glyph" aria-hidden="true">eval &rsaquo;</span>
+              <input
+                type="text"
+                id="eval-input"
+                placeholder="暂停时计算 Rust 表达式 (如 p.x + p.y, v.len())，或以 /gdb 开头执行原生 GDB 命令..."
+                autocomplete="off"
+                disabled
+              />
+              <button type="submit" id="btn-eval" class="btn-inline" disabled>求值</button>
+            </form>
+          </div>
+
+          <!-- Problems Tab -->
+          <div class="tab-panel" id="panel-problems" role="tabpanel">
+            <div class="problems-list" id="problems-list">
+              <div class="empty-state">暂无编译错误或警告。</div>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <div class="splitter-v" id="splitter-v" role="separator" aria-orientation="vertical" aria-label="调整右侧调试面板宽度"></div>
+
+      <!-- Right Inspector Sidebar -->
+      <aside class="inspector-column" id="inspector-column" aria-label="调试检查器">
+        <!-- Variables -->
+        <section class="inspector-section" id="sec-variables">
+          <button class="section-header" type="button" data-collapse="sec-variables" aria-expanded="true">
+            <span class="chevron" aria-hidden="true"></span>
+            <span class="section-title">局部变量</span>
+            <span class="section-meta" id="vars-count">0</span>
+          </button>
+          <div class="section-body" id="variables-body">
+            <div class="empty-state">启动调试并在断点暂停后查看变量。</div>
+          </div>
+        </section>
+
+        <!-- Watch Expressions -->
+        <section class="inspector-section" id="sec-watch">
+          <button class="section-header" type="button" data-collapse="sec-watch" aria-expanded="true">
+            <span class="chevron" aria-hidden="true"></span>
+            <span class="section-title">监视表达式</span>
+            <span class="section-meta" id="watch-count">0</span>
+          </button>
+          <div class="section-body">
+            <form class="watch-form" id="watch-form">
+              <input
+                type="text"
+                id="watch-input"
+                placeholder="添加监视表达式，如 total * 2"
+                autocomplete="off"
+              />
+              <button type="submit" id="btn-add-watch" class="btn-inline" title="添加监视">+</button>
+            </form>
+            <div id="watch-list">
+              <div class="empty-state">暂无监视表达式。</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Call Stack -->
+        <section class="inspector-section" id="sec-stack">
+          <button class="section-header" type="button" data-collapse="sec-stack" aria-expanded="true">
+            <span class="chevron" aria-hidden="true"></span>
+            <span class="section-title">调用栈</span>
+            <span class="section-meta" id="stack-count">0</span>
+          </button>
+          <div class="section-body" id="stack-body">
+            <div class="empty-state">未暂停。</div>
+          </div>
+        </section>
+
+        <!-- Breakpoints -->
+        <section class="inspector-section" id="sec-breakpoints">
+          <button class="section-header" type="button" data-collapse="sec-breakpoints" aria-expanded="true">
+            <span class="chevron" aria-hidden="true"></span>
+            <span class="section-title">断点</span>
+            <span class="section-meta" id="bp-count">0</span>
+          </button>
+          <div class="section-body" id="breakpoints-body">
+            <div class="empty-state">点击代码行号添加断点。</div>
+          </div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Conditional Breakpoint Modal -->
+  <div class="modal-backdrop hidden" id="bp-modal" role="dialog" aria-modal="true" aria-labelledby="bp-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="bp-modal-title">编辑条件断点</h2>
+        <button type="button" class="icon-btn" id="bp-modal-close" aria-label="关闭">&times;</button>
+      </div>
+      <form id="bp-modal-form">
+        <p class="modal-desc" id="bp-modal-desc">仅当表达式求值为真时在第 1 行暂停。</p>
+        <label class="field-label" for="bp-condition-input">条件表达式（留空则为无条件断点）</label>
+        <input
+          type="text"
+          id="bp-condition-input"
+          class="modal-input"
+          placeholder="例如: i == 3 或 total > 50"
+          autocomplete="off"
+        />
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" id="bp-modal-cancel">取消</button>
+          <button type="submit" class="btn btn-primary" id="bp-modal-save">保存断点</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
